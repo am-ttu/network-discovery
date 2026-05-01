@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+#
+# Build netdiscover as a self-contained Linux or macOS binary.
+#
+# Usage:   ./build-unix.sh           # normal build
+#          ./build-unix.sh --clean   # wipe venv/build/dist first
+#
+# Prerequisites on the BUILD machine:
+#   - Python 3.10+  (python3 --version)
+#   - libpcap-dev (Debian/Ubuntu) or libpcap-devel (RHEL/Rocky)
+#     macOS: libpcap ships with the OS
+#
+# Prerequisites on the RUN machine (wherever you deploy the binary):
+#   - libpcap at runtime (already present on most distros; see troubleshooting
+#     below if you hit "libpcap.so not found")
+#   - root / sudo for ARP scans
+#
+set -euo pipefail
+
+cd "$(dirname "$0")"
+
+say()   { printf '\033[36m[*]\033[0m %s\n' "$*"; }
+ok()    { printf '\033[32m[+]\033[0m %s\n' "$*"; }
+warn()  { printf '\033[33m[!]\033[0m %s\n' "$*"; }
+fail()  { printf '\033[31m[-]\033[0m %s\n' "$*"; exit 1; }
+
+if [[ "${1:-}" == "--clean" ]]; then
+    say "Cleaning build artifacts"
+    rm -rf venv build dist
+fi
+
+say "Checking Python"
+if ! command -v python3 >/dev/null; then
+    fail "python3 not found. Install Python 3.10 or newer."
+fi
+
+PY_VER=$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
+PY_MAJ=$(echo "$PY_VER" | cut -d. -f1)
+PY_MIN=$(echo "$PY_VER" | cut -d. -f2)
+if (( PY_MAJ < 3 || (PY_MAJ == 3 && PY_MIN < 10) )); then
+    fail "Python $PY_VER is too old. Need 3.10+."
+fi
+ok "Python $PY_VER"
+
+say "Creating venv"
+[[ -d venv ]] || python3 -m venv venv
+# shellcheck disable=SC1091
+source venv/bin/activate
+
+say "Upgrading pip"
+pip install --upgrade pip wheel setuptools >/dev/null
+
+say "Installing runtime dependencies"
+pip install \
+    "psutil>=5.9" "rich>=13.7" "requests>=2.31" \
+    "openpyxl>=3.1" "cryptography>=42" \
+    "scapy>=2.5" \
+    "ldap3>=2.9" "dnspython>=2.6" \
+    "mac-vendor-lookup>=0.1.12" "pysnmp>=4.4" \
+    "pywinrm>=0.4" "requests-ntlm>=1.2"
+
+say "Installing impacket"
+pip install impacket || warn "impacket install failed — proceeding without it"
+
+say "Installing PyInstaller"
+pip install "pyinstaller>=6.0"
+
+say "Building binary (2-5 minutes)"
+pyinstaller --clean netdiscover.spec
+
+if [[ ! -x dist/netdiscover ]]; then
+    fail "Build finished but dist/netdiscover is missing"
+fi
+
+SIZE=$(du -h dist/netdiscover | cut -f1)
+say "Verifying"
+dist/netdiscover --version
+
+echo
+ok "============================================================"
+ok "Build complete!"
+ok "  File:  $(pwd)/dist/netdiscover"
+ok "  Size:  $SIZE"
+ok "============================================================"
+echo
+echo "Usage:"
+echo "  sudo ./dist/netdiscover                              # auto-detect subnets"
+echo "  sudo ./dist/netdiscover 192.168.1.0/24 --domain client.lan"
+echo "  sudo ./dist/netdiscover 10.0.0.0/24 --creds svc_it:@ --exports"

@@ -1,0 +1,11 @@
+address,address_list,mac,mac_list,hostname,hostnames,type,os,os_version,hw,hw_vendor,hw_product,domain,tags,comments
+10.1.1.1,10.1.1.1,00:0c:29:ab:cd:02,00:0c:29:ab:cd:02,fw,fw.acme.lan,Firewall/UTM,Linux/Unix/macOS (TTL≈64),,,VMware,,,pfSense,Products: pfSense
+10.1.1.5,10.1.1.5,00:15:5d:aa:bb:01,00:15:5d:aa:bb:01,DC01,DC01.acme.lan,Domain Controller,Windows Server 2019 Standard,,,Microsoft (Hyper-V),,ACME,,Domain: ACME | SMB dialect 0x0311
+10.1.1.6,10.1.1.6,00:15:5d:aa:bb:02,00:15:5d:aa:bb:02,EX01,EX01.acme.lan,Web Server,Windows Server 2016,,,Microsoft,,,Microsoft Exchange OWA,Products: Microsoft Exchange OWA
+10.1.1.15,10.1.1.15,,,BACKUP01,BACKUP01.acme.lan,Host (generic),,,,Microsoft,,,Veeam Backup & Replication,Products: Veeam Backup & Replication
+10.1.1.20,10.1.1.20,,,support,support.acme.lan,Host (generic),,,,Microsoft,,,ConnectWise (Automate/Manage/Control);ConnectWise ScreenConnect/Control,Products: ConnectWise (Automate/Manage/Control); ConnectWise ScreenConnect/Control
+10.1.1.50,10.1.1.50,6c:c2:17:12:34:56,6c:c2:17:12:34:56,HP-LJ-M404,HP-LJ-M404.acme.lan,Network Printer,,,,HP,,,,
+10.1.1.75,10.1.1.75,f0:1f:af:99:aa:bb,f0:1f:af:99:aa:bb,ws-jsmith,ws-jsmith.acme.lan,Host (generic),Windows 10 Pro,,,Dell,,,,
+10.1.1.100,10.1.1.100,,,legacy,legacy.acme.lan,Router/Switch,Windows Server 2008,,,VMware,,,,SMB dialect 0x0001
+10.1.1.200,10.1.1.200,,,pbx,pbx.acme.lan,Linux/Unix Host,,,,VMware,,,,
+10.1.1.210,10.1.1.210,,,NAS01,NAS01.acme.lan,NAS / Storage,,,,Synology,,,Synology DSM,Products: Synology DSM

@@ -1,0 +1,11 @@
+IP Address,DNS Name,NetBIOS Name,MAC Address,Operating System,Asset Type,Notes
+10.1.1.1,fw.acme.lan,,00:0c:29:ab:cd:02,Linux/Unix/macOS (TTL≈64),Firewall/UTM,Products: pfSense
+10.1.1.5,DC01.acme.lan,,00:15:5d:aa:bb:01,Windows Server 2019 Standard,Domain Controller,Domain: ACME | SMB dialect 0x0311
+10.1.1.6,EX01.acme.lan,,00:15:5d:aa:bb:02,Windows Server 2016,Web Server,Products: Microsoft Exchange OWA
+10.1.1.15,BACKUP01.acme.lan,,,,Host (generic),Products: Veeam Backup & Replication
+10.1.1.20,support.acme.lan,,,,Host (generic),Products: ConnectWise (Automate/Manage/Control); ConnectWise ScreenConnect/Control
+10.1.1.50,HP-LJ-M404.acme.lan,,6c:c2:17:12:34:56,,Network Printer,
+10.1.1.75,ws-jsmith.acme.lan,,f0:1f:af:99:aa:bb,Windows 10 Pro,Host (generic),
+10.1.1.100,legacy.acme.lan,,,Windows Server 2008,Router/Switch,SMB dialect 0x0001
+10.1.1.200,pbx.acme.lan,,,,Linux/Unix Host,
+10.1.1.210,NAS01.acme.lan,,,,NAS / Storage,Products: Synology DSM

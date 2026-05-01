@@ -1,0 +1,11 @@
+ip,hostname,mac,vendor,model,serial,device_type,os_guess,os_version,domain,memory_gb,cpus,last_user,last_boot,av_products,agents_detected,hotfix_count,latest_hotfix,software_count,open_ports,services,smb_os,smb_domain,notes
+10.1.1.1,fw.acme.lan,00:0c:29:ab:cd:02,VMware,,,Firewall/UTM,Linux/Unix/macOS (TTL≈64),,,,,,,,,,,,"22,80,443,500","HTTP,HTTPS,IKE/IPsec,SSH",,,
+10.1.1.5,DC01.acme.lan,00:15:5d:aa:bb:01,Microsoft (Hyper-V),,,Domain Controller,Windows Server 2019 Standard,,ACME,,,,,,,,,,"53,88,135,389,445,636,3268,3389","DNS,GC-LDAP,Kerberos,LDAP,LDAPS,MS-RPC (EPM),RDP,SMB",Windows Server 2019 Standard,ACME,
+10.1.1.6,EX01.acme.lan,00:15:5d:aa:bb:02,Microsoft,,,Web Server,Windows Server 2016,,,,,,,,,,,,"25,80,443,445","HTTP,HTTPS,SMB,SMTP",,,
+10.1.1.15,BACKUP01.acme.lan,,Microsoft,,,Host (generic),,,,,,,,,,,,,"445,9392",SMB,,,
+10.1.1.20,support.acme.lan,,Microsoft,,,Host (generic),,,,,,,,,,,,,"443,445","HTTPS,SMB",,,
+10.1.1.50,HP-LJ-M404.acme.lan,6c:c2:17:12:34:56,HP,,,Network Printer,,,,,,,,,,,,,"80,161,9100","HTTP,JetDirect-Print,SNMP",,,
+10.1.1.75,ws-jsmith.acme.lan,f0:1f:af:99:aa:bb,Dell,,,Host (generic),Windows 10 Pro,,,,,,,,,,,,"445,3389","RDP,SMB",Windows 10 Pro,,
+10.1.1.100,legacy.acme.lan,,VMware,,,Router/Switch,Windows Server 2008,,,,,,,,,,,,"21,23,445,3389,1433","FTP,MSSQL,RDP,SMB,Telnet",Windows Server 2008,,
+10.1.1.200,pbx.acme.lan,,VMware,,,Linux/Unix Host,,,,,,,,,,,,,"22,5060","SIP,SSH",,,
+10.1.1.210,NAS01.acme.lan,,Synology,,,NAS / Storage,,,,,,,,,,,,,"22,445,2049","NFS,SMB,SSH",,,

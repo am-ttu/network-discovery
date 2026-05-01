@@ -1,0 +1,841 @@
+{
+  "generated_at": "2026-04-26T20:04:26.267144+00:00",
+  "meta": {
+    "targets": [
+      "10.1.1.0/24"
+    ],
+    "duration": 52.3,
+    "version": "1.0.0",
+    "client_name": "Acme Corporation",
+    "risk": {
+      "score": 0,
+      "grade": "F",
+      "counts_by_severity": {
+        "critical": 2,
+        "high": 3,
+        "medium": 6,
+        "low": 0,
+        "info": 2
+      },
+      "total_findings": 13
+    },
+    "findings": [
+      {
+        "title": "End-of-life operating systems detected (Windows Server 2008)",
+        "severity": "critical",
+        "category": "legacy",
+        "affected_ips": [
+          "10.1.1.100"
+        ],
+        "description": "1 host(s) running operating systems past their vendor end-of-support date. These systems no longer receive security patches, including for vulnerabilities under active exploitation. Examples: Windows Server 2008.",
+        "remediation": "Migrate to a supported OS or, if business-critical legacy apps force the host to remain, isolate it on a segmented VLAN with host-based firewall rules and compensating EDR controls. For Windows 10 specifically, evaluate Extended Security Updates (ESU) as a transition mechanism only \u2014 not a long-term plan.",
+        "references": [
+          "Microsoft lifecycle: https://learn.microsoft.com/lifecycle/",
+          "Windows 10 EoS: October 14, 2025"
+        ],
+        "cvss": 9.0
+      },
+      {
+        "title": "SMBv1 in use",
+        "severity": "critical",
+        "category": "legacy",
+        "affected_ips": [
+          "10.1.1.100"
+        ],
+        "description": "1 host(s) negotiated SMBv1, the protocol exploited by EternalBlue, WannaCry, NotPetya, and several ransomware families. SMBv1 has been deprecated by Microsoft since 2014 and disabled by default since 2017.",
+        "remediation": "Disable the SMBv1 client and server on every Windows host: `Disable-WindowsOptionalFeature -Online -FeatureName SMB1Protocol`. Identify and replace any legacy devices (typically older NAS appliances, multifunction printers, or scan-to-folder targets) that require SMBv1.",
+        "references": [
+          "MS17-010",
+          "Microsoft 'Stop Using SMB1' guidance"
+        ],
+        "cvss": 9.8
+      },
+      {
+        "title": "SMB signing not required \u2014 NTLM relay exposure",
+        "severity": "high",
+        "category": "auth",
+        "affected_ips": [
+          "10.1.1.100",
+          "10.1.1.75"
+        ],
+        "description": "2 SMB server(s) accept connections without requiring message signing. This exposes the environment to NTLM relay attacks where an attacker who captures or coerces authentication can replay it against these servers to gain access. CVE-2025-33073 specifically tracks this class of attack against SMB endpoints.",
+        "remediation": "Enable 'Microsoft network server: Digitally sign communications (always)' via Group Policy on all SMB servers. On domain controllers, enable LDAP signing and channel binding to close the relay path end-to-end. Use Microsoft's CVE-2025-55234 audit toggle to inventory unsigned SMB endpoints before enforcement, to avoid breaking legacy clients.",
+        "references": [
+          "CVE-2025-33073 (NTLM relay)",
+          "CVE-2025-55234 (SMB signing audit)",
+          "MS Security Baseline \u2014 SMB Signing Required"
+        ],
+        "cvss": 8.1
+      },
+      {
+        "title": "Expired TLS certificates in service",
+        "severity": "high",
+        "category": "hygiene",
+        "affected_ips": [
+          "10.1.1.50"
+        ],
+        "description": "1 host(s) presented certificates that have expired. Browsers and modern clients refuse the connection or display warnings, training users to dismiss trust prompts.",
+        "remediation": "Renew the affected certificates. For internal CAs, automate renewal (ACME-internal, Certbot-on-Step-CA, or scripted via PSExec). For public-facing endpoints, use Let's Encrypt with a 60-day renewal cron.",
+        "references": [],
+        "cvss": 4.0
+      },
+      {
+        "title": "Telnet in use (unencrypted protocol)",
+        "severity": "high",
+        "category": "crypto",
+        "affected_ips": [
+          "10.1.1.100"
+        ],
+        "description": "1 host(s) expose Telnet. Cleartext credentials on the wire. Any user with packet capture on the same VLAN can recover login credentials.",
+        "remediation": "Replace with SSH (port 22). Disable Telnet entirely on switches/routers via configuration.",
+        "references": [],
+        "cvss": 7.5
+      },
+      {
+        "title": "RDP endpoints accessible on the LAN",
+        "severity": "medium",
+        "category": "exposure",
+        "affected_ips": [
+          "10.1.1.100",
+          "10.1.1.5",
+          "10.1.1.75"
+        ],
+        "description": "3 host(s) accept RDP (TCP 3389). Even on the internal network, broad RDP exposure expands the lateral-movement surface after a single endpoint compromise. RDP brute-force attempts remain one of the most common ransomware initial-access vectors.",
+        "remediation": "Require Network Level Authentication (NLA), enforce MFA at the session-broker layer (Duo, Azure MFA, etc.), and restrict source IPs to a jump host. Disable RDP entirely on workstations that don't need inbound administrative access.",
+        "references": [
+          "MITRE ATT&CK T1021.001"
+        ],
+        "cvss": 4.5
+      },
+      {
+        "title": "End-of-life operating systems detected (Windows 10)",
+        "severity": "medium",
+        "category": "legacy",
+        "affected_ips": [
+          "10.1.1.75"
+        ],
+        "description": "1 host(s) running operating systems past their vendor end-of-support date. These systems no longer receive security patches, including for vulnerabilities under active exploitation. Examples: Windows 10.",
+        "remediation": "Migrate to a supported OS or, if business-critical legacy apps force the host to remain, isolate it on a segmented VLAN with host-based firewall rules and compensating EDR controls. For Windows 10 specifically, evaluate Extended Security Updates (ESU) as a transition mechanism only \u2014 not a long-term plan.",
+        "references": [
+          "Microsoft lifecycle: https://learn.microsoft.com/lifecycle/",
+          "Windows 10 EoS: October 14, 2025"
+        ],
+        "cvss": 5.5
+      },
+      {
+        "title": "FTP in use (unencrypted protocol)",
+        "severity": "medium",
+        "category": "crypto",
+        "affected_ips": [
+          "10.1.1.100"
+        ],
+        "description": "1 host(s) expose FTP. Cleartext credentials and data. Anonymous FTP is also frequently enabled by default.",
+        "remediation": "Migrate to SFTP (over SSH) or FTPS (FTP over TLS). On internal file shares, use SMB with signing enabled instead.",
+        "references": [],
+        "cvss": 5.0
+      },
+      {
+        "title": "MSSQL accessible on the network",
+        "severity": "medium",
+        "category": "exposure",
+        "affected_ips": [
+          "10.1.1.100"
+        ],
+        "description": "MSSQL on 1 host(s) reachable from the LAN. Database servers should be reachable only from application tiers, not the general LAN.",
+        "remediation": "Restrict the database port via host firewall to known application servers. Verify authentication is enabled and uses strong credentials. Audit accounts with admin rights.",
+        "references": [],
+        "cvss": 5.5
+      },
+      {
+        "title": "SNMP responding to default community strings",
+        "severity": "medium",
+        "category": "auth",
+        "affected_ips": [
+          "10.1.1.50"
+        ],
+        "description": "1 host(s) responded to SNMP queries using the default community 'public' or 'private'. SNMPv1/v2c communities are sent in cleartext and grant read (and sometimes write) access to device configuration.",
+        "remediation": "Migrate to SNMPv3 with authentication (SHA) and encryption (AES). Where v3 isn't supported (legacy hardware), rotate communities to long random strings and restrict source IPs to the monitoring server.",
+        "references": [
+          "NIST SP 800-53 IA-5"
+        ],
+        "cvss": 5.3
+      },
+      {
+        "title": "TLS certificates expiring within 30 days",
+        "severity": "medium",
+        "category": "hygiene",
+        "affected_ips": [
+          "10.1.1.6"
+        ],
+        "description": "1 certificate(s) expire in the next 30 days.",
+        "remediation": "Renew before expiry. Set up monitoring with 60/30/14/7-day alerts.",
+        "references": [],
+        "cvss": 3.0
+      },
+      {
+        "title": "No EDR/AV management platform detected",
+        "severity": "info",
+        "category": "opportunity",
+        "affected_ips": [],
+        "description": "No endpoint protection management console was identified on the network. Endpoint-only EDR (no console) won't show here; verify by inspecting workstations directly.",
+        "remediation": "Confirm endpoint protection coverage via a sample of workstations. If absent or fragmented, recommend modern EDR (CrowdStrike, SentinelOne, Defender for Business, Huntress, etc.) with central management.",
+        "references": [],
+        "cvss": 0.0
+      },
+      {
+        "title": "No on-network monitoring platform detected",
+        "severity": "info",
+        "category": "opportunity",
+        "affected_ips": [],
+        "description": "No SNMP/network monitoring stack was fingerprinted. RMM agents handle endpoint monitoring but rarely cover switches, firewalls, UPS, environmental sensors.",
+        "remediation": "Quote network monitoring (PRTG, Auvik, Domotz, LibreNMS, or your RMM's network module) for switches, APs, firewalls, and infrastructure.",
+        "references": [],
+        "cvss": 0.0
+      }
+    ]
+  },
+  "hosts": [
+    {
+      "ip": "10.1.1.1",
+      "mac": "00:0c:29:ab:cd:02",
+      "hostname": "fw.acme.lan",
+      "vendor": "VMware",
+      "os_guess": "Linux/Unix/macOS (TTL\u224864)",
+      "ttl": null,
+      "is_up": true,
+      "discovery_methods": [],
+      "open_ports": [
+        {
+          "port": 22,
+          "proto": "tcp",
+          "service": "SSH",
+          "banner": "",
+          "version": "",
+          "tls": false
+        },
+        {
+          "port": 80,
+          "proto": "tcp",
+          "service": "HTTP",
+          "banner": "",
+          "version": "",
+          "tls": false
+        },
+        {
+          "port": 443,
+          "proto": "tcp",
+          "service": "HTTPS",
+          "banner": "",
+          "version": "",
+          "tls": true
+        },
+        {
+          "port": 500,
+          "proto": "tcp",
+          "service": "IKE/IPsec",
+          "banner": "",
+          "version": "",
+          "tls": false
+        }
+      ],
+      "smb": {},
+      "ldap": {},
+      "snmp": {},
+      "netbios": {},
+      "http": [
+        {
+          "url": "https://10.1.1.1/",
+          "title": "pfSense - fw.acme.lan",
+          "fingerprints": [
+            "pfSense"
+          ]
+        }
+      ],
+      "mdns": {},
+      "ssdp": {},
+      "certs": [],
+      "wmi": {},
+      "agent_findings": [
+        {
+          "category": "Firewall",
+          "product": "pfSense",
+          "source": "HTTP https://10.1.1.1/",
+          "confidence": "high"
+        }
+      ],
+      "tags": [],
+      "notes": [],
+      "device_type": "Firewall/UTM"
+    },
+    {
+      "ip": "10.1.1.5",
+      "mac": "00:15:5d:aa:bb:01",
+      "hostname": "DC01.acme.lan",
+      "vendor": "Microsoft (Hyper-V)",
+      "os_guess": "Windows Server 2019 Standard",
+      "ttl": null,
+      "is_up": true,
+      "discovery_methods": [],
+      "open_ports": [
+        {
+          "port": 53,
+          "proto": "tcp",
+          "service": "DNS",
+          "banner": "",
+          "version": "",
+          "tls": false
+        },
+        {
+          "port": 88,
+          "proto": "tcp",
+          "service": "Kerberos",
+          "banner": "",
+          "version": "",
+          "tls": false
+        },
+        {
+          "port": 135,
+          "proto": "tcp",
+          "service": "MS-RPC (EPM)",
+          "banner": "",
+          "version": "",
+          "tls": false
+        },
+        {
+          "port": 389,
+          "proto": "tcp",
+          "service": "LDAP",
+          "banner": "",
+          "version": "",
+          "tls": false
+        },
+        {
+          "port": 445,
+          "proto": "tcp",
+          "service": "SMB",
+          "banner": "",
+          "version": "",
+          "tls": false
+        },
+        {
+          "port": 636,
+          "proto": "tcp",
+          "service": "LDAPS",
+          "banner": "",
+          "version": "",
+          "tls": true
+        },
+        {
+          "port": 3268,
+          "proto": "tcp",
+          "service": "GC-LDAP",
+          "banner": "",
+          "version": "",
+          "tls": false
+        },
+        {
+          "port": 3389,
+          "proto": "tcp",
+          "service": "RDP",
+          "banner": "",
+          "version": "",
+          "tls": false
+        }
+      ],
+      "smb": {
+        "server_domain": "ACME",
+        "server_os": "Windows Server 2019 Standard",
+        "dialect": "0x0311",
+        "signing_required": true
+      },
+      "ldap": {},
+      "snmp": {},
+      "netbios": {},
+      "http": [],
+      "mdns": {},
+      "ssdp": {},
+      "certs": [],
+      "wmi": {},
+      "agent_findings": [],
+      "tags": [],
+      "notes": [],
+      "device_type": "Domain Controller"
+    },
+    {
+      "ip": "10.1.1.6",
+      "mac": "00:15:5d:aa:bb:02",
+      "hostname": "EX01.acme.lan",
+      "vendor": "Microsoft",
+      "os_guess": "Windows Server 2016",
+      "ttl": null,
+      "is_up": true,
+      "discovery_methods": [],
+      "open_ports": [
+        {
+          "port": 25,
+          "proto": "tcp",
+          "service": "SMTP",
+          "banner": "",
+          "version": "",
+          "tls": false
+        },
+        {
+          "port": 80,
+          "proto": "tcp",
+          "service": "HTTP",
+          "banner": "",
+          "version": "",
+          "tls": false
+        },
+        {
+          "port": 443,
+          "proto": "tcp",
+          "service": "HTTPS",
+          "banner": "",
+          "version": "",
+          "tls": true
+        },
+        {
+          "port": 445,
+          "proto": "tcp",
+          "service": "SMB",
+          "banner": "",
+          "version": "",
+          "tls": false
+        }
+      ],
+      "smb": {},
+      "ldap": {},
+      "snmp": {},
+      "netbios": {},
+      "http": [
+        {
+          "title": "Outlook Web App",
+          "fingerprints": [
+            "exchange"
+          ]
+        }
+      ],
+      "mdns": {},
+      "ssdp": {},
+      "certs": [
+        {
+          "port": 443,
+          "subject": "CN=mail.acme.com",
+          "days_to_expiry": 21,
+          "self_signed": false
+        }
+      ],
+      "wmi": {},
+      "agent_findings": [
+        {
+          "category": "Mail",
+          "product": "Microsoft Exchange OWA",
+          "source": "HTTP ",
+          "confidence": "high"
+        }
+      ],
+      "tags": [],
+      "notes": [],
+      "device_type": "Web Server"
+    },
+    {
+      "ip": "10.1.1.15",
+      "mac": null,
+      "hostname": "BACKUP01.acme.lan",
+      "vendor": "Microsoft",
+      "os_guess": null,
+      "ttl": null,
+      "is_up": true,
+      "discovery_methods": [],
+      "open_ports": [
+        {
+          "port": 445,
+          "proto": "tcp",
+          "service": "SMB",
+          "banner": "",
+          "version": "",
+          "tls": false
+        },
+        {
+          "port": 9392,
+          "proto": "tcp",
+          "service": "",
+          "banner": "",
+          "version": "",
+          "tls": false
+        }
+      ],
+      "smb": {},
+      "ldap": {},
+      "snmp": {},
+      "netbios": {},
+      "http": [
+        {
+          "title": "Veeam Backup Enterprise Manager",
+          "fingerprints": [
+            "veeam"
+          ]
+        }
+      ],
+      "mdns": {},
+      "ssdp": {},
+      "certs": [],
+      "wmi": {},
+      "agent_findings": [
+        {
+          "category": "Backup",
+          "product": "Veeam Backup & Replication",
+          "source": "port 9392",
+          "confidence": "high"
+        }
+      ],
+      "tags": [],
+      "notes": [],
+      "device_type": "Host (generic)"
+    },
+    {
+      "ip": "10.1.1.20",
+      "mac": null,
+      "hostname": "support.acme.lan",
+      "vendor": "Microsoft",
+      "os_guess": null,
+      "ttl": null,
+      "is_up": true,
+      "discovery_methods": [],
+      "open_ports": [
+        {
+          "port": 443,
+          "proto": "tcp",
+          "service": "HTTPS",
+          "banner": "",
+          "version": "",
+          "tls": true
+        },
+        {
+          "port": 445,
+          "proto": "tcp",
+          "service": "SMB",
+          "banner": "",
+          "version": "",
+          "tls": false
+        }
+      ],
+      "smb": {},
+      "ldap": {},
+      "snmp": {},
+      "netbios": {},
+      "http": [
+        {
+          "title": "ScreenConnect - ConnectWise Control",
+          "fingerprints": [
+            "connectwise",
+            "screenconnect"
+          ]
+        }
+      ],
+      "mdns": {},
+      "ssdp": {},
+      "certs": [],
+      "wmi": {},
+      "agent_findings": [
+        {
+          "category": "RMM",
+          "product": "ConnectWise (Automate/Manage/Control)",
+          "source": "HTTP ",
+          "confidence": "high"
+        },
+        {
+          "category": "RMM",
+          "product": "ConnectWise ScreenConnect/Control",
+          "source": "HTTP ",
+          "confidence": "high"
+        }
+      ],
+      "tags": [],
+      "notes": [],
+      "device_type": "Host (generic)"
+    },
+    {
+      "ip": "10.1.1.50",
+      "mac": "6c:c2:17:12:34:56",
+      "hostname": "HP-LJ-M404.acme.lan",
+      "vendor": "HP",
+      "os_guess": null,
+      "ttl": null,
+      "is_up": true,
+      "discovery_methods": [],
+      "open_ports": [
+        {
+          "port": 80,
+          "proto": "tcp",
+          "service": "HTTP",
+          "banner": "",
+          "version": "",
+          "tls": false
+        },
+        {
+          "port": 161,
+          "proto": "tcp",
+          "service": "SNMP",
+          "banner": "",
+          "version": "",
+          "tls": false
+        },
+        {
+          "port": 9100,
+          "proto": "tcp",
+          "service": "JetDirect-Print",
+          "banner": "",
+          "version": "",
+          "tls": false
+        }
+      ],
+      "smb": {},
+      "ldap": {},
+      "snmp": {
+        "sysDescr": "HP LaserJet M404dn",
+        "community": "public"
+      },
+      "netbios": {},
+      "http": [],
+      "mdns": {},
+      "ssdp": {},
+      "certs": [
+        {
+          "port": 443,
+          "subject": "CN=HP-LJ-M404",
+          "issuer": "CN=HP-LJ-M404",
+          "days_to_expiry": -450,
+          "self_signed": true
+        }
+      ],
+      "wmi": {},
+      "agent_findings": [],
+      "tags": [],
+      "notes": [],
+      "device_type": "Network Printer"
+    },
+    {
+      "ip": "10.1.1.75",
+      "mac": "f0:1f:af:99:aa:bb",
+      "hostname": "ws-jsmith.acme.lan",
+      "vendor": "Dell",
+      "os_guess": "Windows 10 Pro",
+      "ttl": null,
+      "is_up": true,
+      "discovery_methods": [],
+      "open_ports": [
+        {
+          "port": 445,
+          "proto": "tcp",
+          "service": "SMB",
+          "banner": "",
+          "version": "",
+          "tls": false
+        },
+        {
+          "port": 3389,
+          "proto": "tcp",
+          "service": "RDP",
+          "banner": "",
+          "version": "",
+          "tls": false
+        }
+      ],
+      "smb": {
+        "server_os": "Windows 10 Pro",
+        "signing_required": false
+      },
+      "ldap": {},
+      "snmp": {},
+      "netbios": {},
+      "http": [],
+      "mdns": {},
+      "ssdp": {},
+      "certs": [],
+      "wmi": {},
+      "agent_findings": [],
+      "tags": [],
+      "notes": [],
+      "device_type": "Host (generic)"
+    },
+    {
+      "ip": "10.1.1.100",
+      "mac": null,
+      "hostname": "legacy.acme.lan",
+      "vendor": "VMware",
+      "os_guess": "Windows Server 2008",
+      "ttl": null,
+      "is_up": true,
+      "discovery_methods": [],
+      "open_ports": [
+        {
+          "port": 21,
+          "proto": "tcp",
+          "service": "FTP",
+          "banner": "",
+          "version": "",
+          "tls": false
+        },
+        {
+          "port": 23,
+          "proto": "tcp",
+          "service": "Telnet",
+          "banner": "",
+          "version": "",
+          "tls": false
+        },
+        {
+          "port": 445,
+          "proto": "tcp",
+          "service": "SMB",
+          "banner": "",
+          "version": "",
+          "tls": false
+        },
+        {
+          "port": 3389,
+          "proto": "tcp",
+          "service": "RDP",
+          "banner": "",
+          "version": "",
+          "tls": false
+        },
+        {
+          "port": 1433,
+          "proto": "tcp",
+          "service": "MSSQL",
+          "banner": "",
+          "version": "",
+          "tls": false
+        }
+      ],
+      "smb": {
+        "server_os": "Windows Server 2008",
+        "signing_required": false,
+        "dialect": "0x0001"
+      },
+      "ldap": {},
+      "snmp": {},
+      "netbios": {},
+      "http": [],
+      "mdns": {},
+      "ssdp": {},
+      "certs": [],
+      "wmi": {},
+      "agent_findings": [],
+      "tags": [],
+      "notes": [],
+      "device_type": "Router/Switch"
+    },
+    {
+      "ip": "10.1.1.200",
+      "mac": null,
+      "hostname": "pbx.acme.lan",
+      "vendor": "VMware",
+      "os_guess": null,
+      "ttl": null,
+      "is_up": true,
+      "discovery_methods": [],
+      "open_ports": [
+        {
+          "port": 22,
+          "proto": "tcp",
+          "service": "SSH",
+          "banner": "",
+          "version": "",
+          "tls": false
+        },
+        {
+          "port": 5060,
+          "proto": "tcp",
+          "service": "SIP",
+          "banner": "",
+          "version": "",
+          "tls": false
+        }
+      ],
+      "smb": {},
+      "ldap": {},
+      "snmp": {},
+      "netbios": {},
+      "http": [
+        {
+          "title": "FreePBX Administration"
+        }
+      ],
+      "mdns": {},
+      "ssdp": {},
+      "certs": [],
+      "wmi": {},
+      "agent_findings": [],
+      "tags": [],
+      "notes": [],
+      "device_type": "Linux/Unix Host"
+    },
+    {
+      "ip": "10.1.1.210",
+      "mac": null,
+      "hostname": "NAS01.acme.lan",
+      "vendor": "Synology",
+      "os_guess": null,
+      "ttl": null,
+      "is_up": true,
+      "discovery_methods": [],
+      "open_ports": [
+        {
+          "port": 22,
+          "proto": "tcp",
+          "service": "SSH",
+          "banner": "",
+          "version": "",
+          "tls": false
+        },
+        {
+          "port": 445,
+          "proto": "tcp",
+          "service": "SMB",
+          "banner": "",
+          "version": "",
+          "tls": false
+        },
+        {
+          "port": 2049,
+          "proto": "tcp",
+          "service": "NFS",
+          "banner": "",
+          "version": "",
+          "tls": false
+        }
+      ],
+      "smb": {},
+      "ldap": {},
+      "snmp": {},
+      "netbios": {},
+      "http": [
+        {
+          "title": "Synology DSM",
+          "fingerprints": [
+            "synology"
+          ]
+        }
+      ],
+      "mdns": {},
+      "ssdp": {},
+      "certs": [],
+      "wmi": {},
+      "agent_findings": [
+        {
+          "category": "NAS",
+          "product": "Synology DSM",
+          "source": "HTTP ",
+          "confidence": "high"
+        }
+      ],
+      "tags": [],
+      "notes": [],
+      "device_type": "NAS / Storage"
+    }
+  ]
+}

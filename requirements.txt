@@ -1,0 +1,43 @@
+# Changelog
+
+## 1.0.0 — April 2026
+
+First production release.
+
+### Added
+- **Risk assessment engine** (`risk.py`) with 12 prioritized finding rules,
+  CVSS scoring, plain-language remediation, and references to 2025-era
+  CVEs (CVE-2025-33073 NTLM relay, CVE-2025-55234 SMB signing audit).
+- **Executive risk score** — A–F letter grade + 0-100 score.
+- **Scan-to-scan diff** (`diff.py`) — compare two report.json files,
+  show added/removed/changed hosts, port deltas, product changes,
+  risk score change. Standalone HTML output.
+- **Client-branded HTML report** with executive summary hero, prioritized
+  findings cards, print-styled CSS for clean PDFs.
+- `--client-name` flag for report branding.
+- `--diff PREV CURR` mode for change tracking.
+- 91-test suite covering input parsing, classification, fingerprinting,
+  risk rules, report generation, unicode/bytes edge cases, async
+  cancellation, and scan diffing.
+
+### Knowledge base
+Threat intelligence current to April 2026:
+- Windows 10 EoS October 14, 2025 → flagged as medium-severity finding
+- Windows Server 2008 / 7 → flagged critical (5+ years past EoS)
+- SMBv1 detection → critical (CVSS 9.8)
+- SMB signing not required → high (CVE-2025-33073)
+- LDAP without LDAPS on a DC → high (relay surface)
+- Anonymous SMB null sessions → high
+- Unencrypted Telnet/FTP/VNC → high/medium
+- Default SNMP community strings → medium
+- Expired/expiring TLS certs → high/medium
+- MongoDB/Redis/MSSQL exposed → high/medium
+- Broadly accessible RDP → medium
+- "Opportunity" findings (no RMM, no EDR, no backup, no monitoring)
+
+## 0.1.0 — earlier development
+
+Initial development versions covering host discovery (ARP/ICMP/TCP/mDNS/SSDP),
+service enumeration (SMB/LDAP/SNMP/HTTP/TLS), credentialed Windows probe
+(WMI/WinRM), product fingerprinting (60+ products), and report generation
+(HTML/JSON/CSV/XLSX + Lansweeper/Nessus/runZero exports).

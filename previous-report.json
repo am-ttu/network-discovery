@@ -1,0 +1,666 @@
+"""Command-line entry point.
+
+Usage:
+  python -m netdiscover                   # auto-detect local networks
+  python -m netdiscover 192.168.1.0/24
+  python -m netdiscover 10.0.0.0/24 10.0.1.10-50 --quick
+  python -m netdiscover --help
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import ipaddress
+import sys
+import time
+from pathlib import Path
+
+from . import __version__
+from .core import (
+    Host, COMMON_PORTS, arp_scan, expand_targets,
+    get_local_networks, icmp_ping, http_probe, reverse_dns, scan_ports,
+    tcp_sweep, tls_cert_info, ttl_os_hint,
+)
+from .enumeration import (
+    ldap_rootdse, netbios_query, smb_enumerate, snmp_probe,
+    discover_domain_controllers,
+)
+from .broadcast import mdns_discover, ssdp_discover
+from .agents import fingerprint_host
+from .exports import write_all_exports
+from .report import build_summary, write_csv, write_html, write_json, write_xlsx
+from .risk import assess as risk_assess, overall_risk_score
+from .vendor import VendorLookup
+from .wmi import credentialed_probe
+
+# Rich is optional but makes the CLI a lot nicer
+try:
+    from rich.console import Console
+    from rich.progress import (Progress, SpinnerColumn, BarColumn,
+                               TextColumn, TimeElapsedColumn, MofNCompleteColumn)
+    from rich.table import Table
+    RICH = True
+    console = Console()
+except ImportError:
+    RICH = False
+    console = None
+
+def _print(msg: str, style: str = "") -> None:
+    if RICH:
+        console.print(msg, style=style)
+    else:
+        print(msg)
+
+
+# ---------------------------------------------------------------------------
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(
+        prog="netdiscover",
+        description="Initial discovery tool for MSP engagements: enumerates "
+                    "devices, services, and Active Directory on a target network.",
+    )
+    p.add_argument("targets", nargs="*", help="CIDRs, IPs, or ranges (192.168.1.10-50). "
+                                               "If omitted, auto-detect local networks.")
+    p.add_argument("--quick", action="store_true",
+                   help="Faster scan: top ports only, shorter timeouts, skip deep enumeration.")
+    p.add_argument("--full-ports", action="store_true",
+                   help="Scan the full default port list (default: trimmed list for quick wins).")
+    p.add_argument("--ports", help="Comma-separated port list overriding the default.")
+    p.add_argument("--no-arp", action="store_true", help="Skip ARP scan (Scapy).")
+    p.add_argument("--no-ping", action="store_true", help="Skip ICMP ping discovery.")
+    p.add_argument("--no-tcp-sweep", action="store_true", help="Skip TCP discovery sweep.")
+    p.add_argument("--no-mdns", action="store_true", help="Skip mDNS/Bonjour multicast discovery.")
+    p.add_argument("--no-ssdp", action="store_true", help="Skip SSDP/UPnP multicast discovery.")
+    p.add_argument("--no-enum", action="store_true", help="Skip SMB/LDAP/SNMP/HTTP enumeration.")
+    p.add_argument("--no-http", action="store_true", help="Skip HTTP/HTTPS probing.")
+    p.add_argument("--no-tls", action="store_true", help="Skip TLS certificate extraction.")
+    p.add_argument("--exclude", action="append", default=[],
+                   help="IP or CIDR to exclude. Can be given multiple times.")
+    p.add_argument("--exclude-vendor", action="append", default=[],
+                   help="Skip deep enumeration of hosts whose MAC vendor matches "
+                        "(substring, case-insensitive). Useful for 'printers'.")
+    p.add_argument("--snmp-community", default="public", help="Community string for SNMP probe (default: public).")
+    p.add_argument("--creds", help="Credentials for Windows credentialed probe, format USER:PASS. "
+                                    "Use @ to read password from stdin (USER:@).")
+    p.add_argument("--creds-domain", default="", help="Domain for --creds (default: local).")
+    p.add_argument("--creds-timeout", type=float, default=15.0,
+                   help="Per-host WMI/WinRM probe timeout (seconds, default 15).")
+    p.add_argument("--no-winrm", action="store_true",
+                   help="Don't attempt WinRM fallback for --creds probe.")
+    p.add_argument("--exports", action="store_true",
+                   help="Additionally write Lansweeper / Nessus / runZero import files.")
+    p.add_argument("--client-name", default=None,
+                   help="Client name for branding the HTML report header.")
+    p.add_argument("--domain", action="append", default=[],
+                   help="Look up DCs for this AD domain via DNS SRV. Can be given multiple times.")
+    p.add_argument("--concurrency", type=int, default=128, help="Per-host port-scan concurrency.")
+    p.add_argument("--timeout", type=float, default=1.2, help="TCP connect timeout (seconds).")
+    p.add_argument("--output-dir", "-o", default="netdiscover-report",
+                   help="Directory for JSON/CSV/HTML output (will be created).")
+    p.add_argument("--diff", nargs=2, metavar=("PREVIOUS", "CURRENT"),
+                   help="Compare two report.json files and write a change report. "
+                        "Skip scanning. e.g. --diff old.json new.json")
+    p.add_argument("--version", action="version", version=f"netdiscover {__version__}")
+    return p.parse_args(argv)
+
+
+# A trimmed list for fast initial passes.
+QUICK_PORTS = [
+    21, 22, 23, 25, 53, 80, 88, 110, 135, 139, 143, 161, 389, 443, 445,
+    465, 500, 515, 587, 631, 636, 993, 995, 1433, 1521, 2049, 2082, 2083,
+    3268, 3269, 3306, 3389, 4443, 5432, 5900, 5985, 5986, 6443, 8000, 8008,
+    8080, 8081, 8089, 8443, 8530, 8728, 8888, 9000, 9090, 9100, 9200, 9443,
+    10000, 27017, 32400,
+]
+
+
+# ---------------------------------------------------------------------------
+
+async def run(args: argparse.Namespace) -> int:
+    # Handle --diff mode: compare two reports, write a diff report, exit
+    if args.diff:
+        from .diff import diff_reports, write_diff_html
+        prev_path, curr_path = args.diff
+        out = Path(args.output_dir)
+        out.mkdir(parents=True, exist_ok=True)
+        try:
+            d = diff_reports(prev_path, curr_path)
+        except Exception as e:
+            _print(f"[-] Diff failed: {e}", "red")
+            return 2
+        diff_html = out / "diff.html"
+        diff_json = out / "diff.json"
+        write_diff_html(d, diff_html, client_name=args.client_name)
+        Path(diff_json).write_text(__import__("json").dumps(d, indent=2))
+        s = d["summary"]
+        _print(f"[+] Diff: +{s['added']} added, -{s['removed']} removed, "
+               f"~{s['changed']} changed, {s['unchanged']} unchanged", "green")
+        _print(f"    {diff_html}")
+        _print(f"    {diff_json}")
+        return 0
+
+    started = time.monotonic()
+
+    # 1. Decide which networks to scan
+    targets = list(args.targets)
+    if not targets:
+        _print("[*] No targets given — auto-detecting local networks…", "cyan")
+        nets = get_local_networks()
+        if not nets:
+            _print("[-] Could not detect any local network. Pass a CIDR explicitly.", "red")
+            return 2
+        for n in nets:
+            gw = f", gw={n['gateway']}" if n.get("gateway") else ""
+            _print(f"    • {n['iface']}: {n['cidr']} (host {n['ip']}{gw})")
+            targets.append(n["cidr"])
+
+    # Cap /16 or larger at /22 worth of hosts for safety on first pass.
+    safe_targets: list[str] = []
+    for t in targets:
+        try:
+            n = ipaddress.ip_network(t, strict=False)
+            if n.num_addresses > 4096:
+                _print(f"[!] {t} is large ({n.num_addresses} addresses). "
+                       f"Limiting to the containing /22 around the first IP. "
+                       f"Re-run with explicit subnets for more coverage.", "yellow")
+                first = next(n.hosts())
+                safe_targets.append(str(ipaddress.ip_network(f"{first}/22", strict=False)))
+                continue
+        except ValueError:
+            pass
+        safe_targets.append(t)
+
+    # 2. Build IP list
+    ips = expand_targets(safe_targets)
+
+    # Apply --exclude filters
+    if args.exclude:
+        exclude_nets = []
+        exclude_ips: set[str] = set()
+        for e in args.exclude:
+            try:
+                net = ipaddress.ip_network(e, strict=False)
+                if net.num_addresses == 1:
+                    exclude_ips.add(str(next(iter(net.hosts())) if net.num_addresses > 1 else net.network_address))
+                else:
+                    exclude_nets.append(net)
+            except ValueError:
+                exclude_ips.add(e)
+        def _excluded(ip: str) -> bool:
+            if ip in exclude_ips:
+                return True
+            try:
+                addr = ipaddress.ip_address(ip)
+            except ValueError:
+                return False
+            return any(addr in n for n in exclude_nets)
+        before = len(ips)
+        ips = [ip for ip in ips if not _excluded(ip)]
+        _print(f"[*] Excluded {before - len(ips)} address(es) via --exclude", "yellow")
+
+    _print(f"[+] Target universe: {len(ips)} addresses across {len(safe_targets)} target(s)", "green")
+
+    # 3. Host discovery
+    hosts: dict[str, Host] = {}
+
+    def ensure(ip: str) -> Host:
+        h = hosts.get(ip)
+        if not h:
+            h = Host(ip=ip)
+            hosts[ip] = h
+        return h
+
+    # 3a. ARP (local subnets only)
+    if not args.no_arp:
+        _print("[*] ARP scanning local subnets…", "cyan")
+        for t in safe_targets:
+            if "/" not in t:
+                continue
+            pairs = arp_scan(t, timeout=2.0)
+            for ip, mac in pairs:
+                h = ensure(ip)
+                h.mac = mac
+                h.is_up = True
+                h.discovery_methods.append("arp")
+            if pairs:
+                _print(f"    {t}: {len(pairs)} via ARP", "dim")
+        if not hosts:
+            _print("[!] ARP yielded no results. Need admin/root + Scapy for ARP. "
+                   "Falling back to ICMP/TCP.", "yellow")
+
+    # 3b. ICMP ping (parallel, bounded)
+    if not args.no_ping:
+        _print("[*] ICMP ping sweep…", "cyan")
+        loop = asyncio.get_event_loop()
+        sem = asyncio.Semaphore(128)
+
+        async def ping_one(ip: str):
+            async with sem:
+                ttl = await loop.run_in_executor(None, icmp_ping, ip, 1)
+                if ttl is not None:
+                    h = ensure(ip)
+                    h.is_up = True
+                    if ttl:
+                        h.ttl = ttl
+                        h.os_guess = h.os_guess or ttl_os_hint(ttl)
+                    if "ping" not in h.discovery_methods:
+                        h.discovery_methods.append("ping")
+
+        if RICH:
+            with Progress(SpinnerColumn(), TextColumn("[progress.description]{task.description}"),
+                          BarColumn(), MofNCompleteColumn(), TimeElapsedColumn()) as prog:
+                t = prog.add_task("Ping", total=len(ips))
+                async def tracked(ip):
+                    await ping_one(ip)
+                    prog.advance(t)
+                # chunk to avoid exploding task count
+                for i in range(0, len(ips), 512):
+                    await asyncio.gather(*(tracked(ip) for ip in ips[i:i + 512]))
+        else:
+            for i in range(0, len(ips), 512):
+                await asyncio.gather(*(ping_one(ip) for ip in ips[i:i + 512]))
+        _print(f"    {len(hosts)} hosts alive so far")
+
+    # 3c. TCP discovery sweep for anything still silent
+    if not args.no_tcp_sweep:
+        remaining = [ip for ip in ips if ip not in hosts]
+        if remaining:
+            _print(f"[*] TCP discovery sweep on {len(remaining)} silent hosts…", "cyan")
+            sweep = await tcp_sweep(remaining, timeout=0.8, concurrency=512)
+            for ip in sweep:
+                h = ensure(ip)
+                h.is_up = True
+                h.discovery_methods.append("tcp")
+
+    # 3d. mDNS (Bonjour) — finds Apple gear, Chromecasts, printers, etc.
+    if not args.no_mdns:
+        _print("[*] mDNS/Bonjour discovery…", "cyan")
+        try:
+            mdns_results = await asyncio.get_event_loop().run_in_executor(
+                None, mdns_discover, 3.0
+            )
+        except Exception as e:
+            mdns_results = []
+            _print(f"    mDNS error: {e}", "yellow")
+        for r in mdns_results:
+            h = ensure(r["ip"])
+            h.is_up = True
+            if "mdns" not in h.discovery_methods:
+                h.discovery_methods.append("mdns")
+            h.mdns = r
+            if r.get("hostnames") and not h.hostname:
+                h.hostname = r["hostnames"][0]
+        if mdns_results:
+            _print(f"    {len(mdns_results)} mDNS responder(s)")
+
+    # 3e. SSDP — finds routers, media devices, UPnP/Chromecast/NAS
+    if not args.no_ssdp:
+        _print("[*] SSDP/UPnP discovery…", "cyan")
+        try:
+            ssdp_results = await asyncio.get_event_loop().run_in_executor(
+                None, ssdp_discover, 3.0
+            )
+        except Exception as e:
+            ssdp_results = []
+            _print(f"    SSDP error: {e}", "yellow")
+        for r in ssdp_results:
+            h = ensure(r["ip"])
+            h.is_up = True
+            if "ssdp" not in h.discovery_methods:
+                h.discovery_methods.append("ssdp")
+            h.ssdp = r
+        if ssdp_results:
+            _print(f"    {len(ssdp_results)} SSDP responder(s)")
+
+    live = sorted(hosts.values(), key=lambda h: tuple(int(p) for p in h.ip.split(".")))
+    _print(f"[+] {len(live)} live host(s) discovered", "green")
+
+    if not live:
+        _print("[-] No live hosts. Check network/privileges and try again.", "red")
+        return 1
+
+    # 4. Vendor lookup from MACs
+    vlookup = VendorLookup()
+    for h in live:
+        if h.mac:
+            v = vlookup.lookup(h.mac)
+            if v:
+                h.vendor = v
+
+    # 5. Reverse DNS
+    _print("[*] Reverse DNS…", "cyan")
+    loop = asyncio.get_event_loop()
+    await asyncio.gather(*(
+        loop.run_in_executor(None, _assign_hostname, h) for h in live
+    ))
+
+    # 6. Port scanning
+    if args.ports:
+        ports = [int(p) for p in args.ports.split(",") if p.strip().isdigit()]
+    elif args.full_ports:
+        ports = COMMON_PORTS
+    elif args.quick:
+        ports = QUICK_PORTS[:30]
+    else:
+        ports = QUICK_PORTS
+
+    _print(f"[*] Port scanning {len(live)} host(s) × {len(ports)} port(s)…", "cyan")
+    await _scan_all(live, ports, args.timeout, args.concurrency)
+
+    # 7. Enumeration (optionally skip hosts matching --exclude-vendor)
+    deep_targets = list(live)
+    if args.exclude_vendor:
+        patterns = [p.lower() for p in args.exclude_vendor]
+        def _skip(h: Host) -> bool:
+            v = (h.vendor or "").lower()
+            return any(p in v for p in patterns)
+        deep_targets = [h for h in live if not _skip(h)]
+        skipped = len(live) - len(deep_targets)
+        if skipped:
+            _print(f"[*] Skipping deep enumeration of {skipped} host(s) "
+                   f"matching --exclude-vendor", "yellow")
+
+    if not args.no_enum:
+        _print(f"[*] Enumerating services (SMB/LDAP/SNMP/NetBIOS) on {len(deep_targets)} host(s)…", "cyan")
+        await _enumerate_all(deep_targets, args)
+
+    if not args.no_http:
+        _print("[*] HTTP(S) probing…", "cyan")
+        await _http_probe_all(deep_targets)
+
+    if not args.no_tls:
+        _print("[*] TLS certificate extraction…", "cyan")
+        await _tls_all(deep_targets)
+
+    # 8. AD domain discovery (DNS SRV)
+    if args.domain:
+        _print("[*] Resolving Domain Controllers via DNS SRV…", "cyan")
+        for dom in args.domain:
+            dcs = discover_domain_controllers(dom)
+            if dcs:
+                _print(f"    {dom}: {len(dcs)} DC entries")
+                for d in dcs:
+                    if d.get("ip") and d["ip"] in hosts:
+                        hosts[d["ip"]].notes.append(f"DNS SRV: DC for {dom} ({d['host']}:{d['port']})")
+                    elif d.get("ip"):
+                        # Add newly discovered DC as a host
+                        h = ensure(d["ip"])
+                        h.is_up = True
+                        h.hostname = h.hostname or d["host"]
+                        h.notes.append(f"DNS SRV: DC for {dom} ({d['host']}:{d['port']})")
+                        live.append(h)
+
+    # 9. OS refinement from SMB
+    for h in live:
+        smb = h.smb or {}
+        os_val = smb.get("server_os")
+        if os_val:
+            # impacket can return bytes or str depending on dialect; coerce
+            if isinstance(os_val, bytes):
+                os_val = os_val.decode("utf-8", errors="replace")
+            h.os_guess = str(os_val)
+        domain_val = smb.get("server_domain")
+        if domain_val:
+            if isinstance(domain_val, bytes):
+                domain_val = domain_val.decode("utf-8", errors="replace")
+            h.notes.append(f"SMB domain/workgroup: {domain_val}")
+
+    # 9b. Credentialed Windows probe (WMI / WinRM) — optional
+    if args.creds:
+        username, _, password = args.creds.partition(":")
+        if password == "@":
+            import getpass
+            password = getpass.getpass(f"Password for {username}: ")
+        if not username or not password:
+            _print("[!] --creds must be in USER:PASS format (or USER:@ for prompt)", "yellow")
+        else:
+            windows_hosts = [h for h in live if
+                             any(p.port in (135, 445, 5985, 5986) for p in h.open_ports)]
+            if windows_hosts:
+                _print(f"[*] Credentialed probe on {len(windows_hosts)} Windows host(s) "
+                       f"as {args.creds_domain + '\\\\' if args.creds_domain else ''}{username}…", "cyan")
+                await _credentialed_probe_all(windows_hosts, username, password,
+                                              args.creds_domain, args.creds_timeout,
+                                              not args.no_winrm)
+                ok = sum(1 for h in windows_hosts if h.wmi and not h.wmi.get("error"))
+                _print(f"    {ok}/{len(windows_hosts)} hosts probed successfully")
+
+    # 9c. Agent / product fingerprinting (RMM, EDR, backup, etc.)
+    _print("[*] Fingerprinting RMM / EDR / backup / monitoring agents…", "cyan")
+    for h in live:
+        h.agent_findings = fingerprint_host(h)
+
+    # 9d. Risk assessment
+    _print("[*] Running risk assessment…", "cyan")
+    findings = risk_assess(live)
+    risk_score = overall_risk_score(findings)
+    _print(f"    Risk grade: {risk_score['grade']} ({risk_score['score']}/100)  ·  "
+           f"{risk_score['counts_by_severity'].get('critical', 0)} critical, "
+           f"{risk_score['counts_by_severity'].get('high', 0)} high, "
+           f"{risk_score['counts_by_severity'].get('medium', 0)} medium")
+
+    duration = time.monotonic() - started
+
+    # 10. Output
+    out = Path(args.output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    json_path = out / "report.json"
+    csv_path = out / "inventory.csv"
+    html_path = out / "report.html"
+    xlsx_path = out / "inventory.xlsx"
+
+    meta = {"targets": safe_targets, "duration": duration, "version": __version__,
+            "client_name": args.client_name}
+    # Include findings in JSON
+    enriched_meta = dict(meta)
+    enriched_meta["risk"] = risk_score
+    enriched_meta["findings"] = [f.to_dict() for f in findings]
+    write_json(live, json_path, meta=enriched_meta)
+    write_csv(live, csv_path)
+    write_html(live, html_path, meta=meta, findings=findings, risk=risk_score,
+               client_name=args.client_name)
+    try:
+        write_xlsx(live, xlsx_path, meta=meta)
+    except Exception as e:
+        _print(f"[!] Excel output skipped: {e}", "yellow")
+        xlsx_path = None
+
+    _print("[+] Wrote:", "green")
+    _print(f"    {html_path}")
+    _print(f"    {json_path}")
+    _print(f"    {csv_path}")
+    if xlsx_path:
+        _print(f"    {xlsx_path}")
+
+    # 10b. Third-party import files
+    if args.exports:
+        _print("[*] Generating import files for Lansweeper / Nessus / runZero…", "cyan")
+        try:
+            paths = write_all_exports(live, out)
+            for name, p in paths.items():
+                _print(f"    {p}")
+        except Exception as e:
+            _print(f"[!] Export generation failed: {e}", "yellow")
+
+    # 11. Console summary
+    _console_summary(live)
+
+    _print(f"\n[+] Done in {duration:.1f}s", "green")
+    return 0
+
+
+def _assign_hostname(h: Host) -> None:
+    name = reverse_dns(h.ip, timeout=0.8)
+    if name:
+        h.hostname = name
+
+
+async def _scan_all(live: list[Host], ports: list[int], timeout: float, concurrency: int) -> None:
+    if RICH:
+        with Progress(SpinnerColumn(), TextColumn("[progress.description]{task.description}"),
+                      BarColumn(), MofNCompleteColumn(), TimeElapsedColumn()) as prog:
+            task = prog.add_task("Ports", total=len(live))
+            for h in live:
+                h.open_ports = await scan_ports(h.ip, ports, timeout=timeout, concurrency=concurrency)
+                prog.advance(task)
+    else:
+        for h in live:
+            h.open_ports = await scan_ports(h.ip, ports, timeout=timeout, concurrency=concurrency)
+
+
+async def _enumerate_all(live: list[Host], args: argparse.Namespace) -> None:
+    loop = asyncio.get_event_loop()
+
+    async def one(h: Host):
+        ports = h.open_port_set()
+
+        if 445 in ports or 139 in ports:
+            h.smb = await loop.run_in_executor(None, smb_enumerate, h.ip)
+
+        if 389 in ports or 3268 in ports:
+            h.ldap = await loop.run_in_executor(None, ldap_rootdse, h.ip, 4.0, False)
+        elif 636 in ports or 3269 in ports:
+            h.ldap = await loop.run_in_executor(None, ldap_rootdse, h.ip, 4.0, True)
+
+        if 161 in ports:
+            h.snmp = await loop.run_in_executor(None, snmp_probe, h.ip, args.snmp_community)
+
+        # NetBIOS — cheap UDP probe, try whenever SMB/NB ports present
+        if 137 in ports or 445 in ports or 139 in ports:
+            nb = await loop.run_in_executor(None, netbios_query, h.ip)
+            if nb:
+                h.netbios = nb
+                if not h.mac and nb.get("mac"):
+                    h.mac = nb["mac"]
+
+    await asyncio.gather(*(one(h) for h in live))
+
+
+async def _http_probe_all(live: list[Host]) -> None:
+    loop = asyncio.get_event_loop()
+    http_ports = {(80, False), (81, False), (8000, False), (8008, False), (8080, False),
+                  (8081, False), (8888, False), (9000, False), (9090, False),
+                  (443, True), (4443, True), (8443, True), (9443, True), (10000, True)}
+
+    async def one(h: Host):
+        open_set = {p.port for p in h.open_ports}
+        for port, tls in http_ports:
+            if port in open_set:
+                info = await loop.run_in_executor(None, http_probe, h.ip, port, tls, 3.0)
+                if info:
+                    h.http.append(info)
+
+    await asyncio.gather(*(one(h) for h in live))
+
+
+async def _tls_all(live: list[Host]) -> None:
+    loop = asyncio.get_event_loop()
+    tls_ports = {443, 465, 636, 993, 995, 3269, 4443, 5986, 8443, 9443, 10443, 993, 465}
+
+    async def one(h: Host):
+        for p in h.open_ports:
+            if p.port in tls_ports:
+                info = await loop.run_in_executor(None, tls_cert_info, h.ip, p.port, 4.0)
+                if info:
+                    h.certs.append(info)
+
+    await asyncio.gather(*(one(h) for h in live))
+
+
+async def _credentialed_probe_all(live: list[Host], username: str, password: str,
+                                  domain: str, timeout: float, use_winrm: bool) -> None:
+    """Run WMI/WinRM probes sequentially — DCOM is stateful and doesn't
+    parallelize cleanly across many targets."""
+    loop = asyncio.get_event_loop()
+    if RICH:
+        with Progress(SpinnerColumn(), TextColumn("[progress.description]{task.description}"),
+                      BarColumn(), MofNCompleteColumn(), TimeElapsedColumn()) as prog:
+            t = prog.add_task("WMI/WinRM", total=len(live))
+            for h in live:
+                try:
+                    h.wmi = await loop.run_in_executor(
+                        None, credentialed_probe, h.ip, username, password,
+                        domain, timeout, use_winrm,
+                    )
+                except Exception as e:
+                    h.wmi = {"error": str(e)[:200]}
+                prog.advance(t)
+    else:
+        for h in live:
+            try:
+                h.wmi = await loop.run_in_executor(
+                    None, credentialed_probe, h.ip, username, password,
+                    domain, timeout, use_winrm,
+                )
+            except Exception as e:
+                h.wmi = {"error": str(e)[:200]}
+
+
+def _console_summary(live: list[Host]) -> None:
+    summary = build_summary(live)
+
+    if not RICH:
+        print("\n== Summary ==")
+        print(f"Total hosts: {summary['total_hosts']}")
+        print("\nBy type:")
+        for k, v in summary["by_type"].items():
+            print(f"  {k}: {v}")
+        print("\nTop services:")
+        for k, v in list(summary["by_service"].items())[:15]:
+            print(f"  {k}: {v}")
+        print("\nFlags:")
+        for f in summary["flags"] or ["(none)"]:
+            print(f"  - {f}")
+        return
+
+    console.rule("[bold cyan]Summary")
+    console.print(f"[bold]Total hosts:[/] {summary['total_hosts']}\n")
+
+    t = Table(title="Devices by type", expand=False)
+    t.add_column("Type", style="cyan"); t.add_column("Count", justify="right")
+    for k, v in summary["by_type"].items():
+        t.add_row(k, str(v))
+    console.print(t)
+
+    t = Table(title="Services seen", expand=False)
+    t.add_column("Service", style="cyan"); t.add_column("Hosts", justify="right")
+    for k, v in list(summary["by_service"].items())[:15]:
+        t.add_row(k, str(v))
+    console.print(t)
+
+    if summary["domains"]:
+        t = Table(title="Domains", expand=False)
+        t.add_column("Domain", style="magenta"); t.add_column("Hosts", justify="right")
+        for k, v in summary["domains"].items():
+            t.add_row(str(k), str(v))
+        console.print(t)
+
+    if summary["flags"]:
+        console.rule("[bold yellow]Scoping flags")
+        for f in summary["flags"]:
+            console.print(f"[yellow]⚠[/] {f}")
+
+
+# ---------------------------------------------------------------------------
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    # Suppress noisy warnings from requests/urllib3 when probing self-signed hosts.
+    try:
+        import warnings
+        import urllib3
+        urllib3.disable_warnings()
+        warnings.filterwarnings("ignore")
+    except Exception:
+        pass
+
+    try:
+        return asyncio.run(run(args))
+    except KeyboardInterrupt:
+        _print("\n[!] Interrupted.", "yellow")
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())
